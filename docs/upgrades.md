@@ -79,7 +79,8 @@ git push
 git fetch --tags
 git checkout <release-tag>
 ./stack migrate run <preflight-id> --yes
-# For Authentik and MongoDB, deploy only after the preflight passes:
+# For MongoDB and Authentik hops after 2025.12, deploy only after the
+# preflight passes:
 ./stack update --version <release-tag>
 ```
 
@@ -103,19 +104,22 @@ git checkout <release-tag>
 6. restarts the service;
 7. writes a journal entry under `${DATA_ROOT}/.migrations/`.
 
-If a script fails, the service is restarted on whatever is currently pinned,
-the journal entry is **not** written, and the exit status is non-zero.
+If a script fails, the service is restarted from its previous containers—not
+from the newly pinned image—the journal entry is **not** written, and the exit
+status is non-zero.
 
-`./stack update` checks out the tag **and** restarts the stack. Run each
-preflight first, with the target tag checked out but the previous image still
-serving. This ensures checks that protect an application startup—such as
-Authentik's duplicate-group check—run before the target image can migrate the
-database. The runner refuses to execute a step until all earlier rows for that
-service have been journalled. Re-running any recorded id is a no-op.
+`./stack update` checks out the tag **and** restarts the stack. For MongoDB and
+Authentik hops after 2025.12, run each preflight first, with the target tag
+checked out but the previous image still serving. This ensures checks that
+protect an application startup—such as Authentik's duplicate-group check—run
+before the target image can migrate the database. The runner refuses to execute
+a step until all earlier rows for that service have been journalled. Re-running
+any recorded id is a no-op.
 
-Jellyfin 12 is the exception to deploying after preflight: its data work must
-happen **before** the new image starts. Check the tag out without deploying,
-run preflight and the offline migration, and let the runner start the new image.
+Jellyfin 12 and Authentik 2025.12 are exceptions to deploying after preflight:
+their data work must happen **before** the new image starts. Check the tag out
+without deploying, run the data step, and let the runner start the new image
+only after that step succeeds.
 
 ```bash
 git fetch --tags
@@ -126,7 +130,8 @@ git checkout v0.5.0        # no ./stack update yet
 ```
 
 Do not use `./stack update` for that step; it would start Jellyfin 12 and run
-the online migration the offline step exists to avoid.
+the online migration the offline step exists to avoid. Authentik 2025.12
+follows the same pattern; its exact order is in the runbook below.
 
 ### The manifest
 
@@ -205,19 +210,31 @@ Breakages to account for, from upstream release notes:
   `127.0.0.1` and the gateway address of Authentik's Docker network. The
   preflight parses the CIDRs and checks both addresses.
 
-For every Authentik hop, check out the tag carrying that hop's pin change,
-preflight while the previous image is still running, and only then deploy it.
-After deployment, run the data step(s) in manifest order:
+For 2026.2 onward, check out the tag carrying that hop's pin change, preflight
+while the previous image is still running, and only then deploy it. The 2025.12
+hop is different: its storage move must finish before the target server starts.
 
 ```bash
-# Before deploying the 2025.12 tag:
+# 2025.12: check the tag out, but do not run ./stack update.
+git fetch --tags
+git checkout <authentik-2025.12-tag>
 ./stack migrate run authentik-2025.12-preflight --yes
-./stack update --version <authentik-2025.12-tag>
-./stack migrate run authentik-2025.12-storage --yes
+./stack migrate run authentik-2025.12-storage --yes   # stops 2025.10, moves media, starts 2025.12
 ./stack migrate run authentik-2025.12-verify --yes
-# Repeat: preflight the next tag before deploying it, then run its verify step.
+
+# 2026.2 onward, repeat this block for 2026.2, 2026.5, and 2026.8:
+git checkout <authentik-next-tag>
+./stack migrate run <authentik-next-preflight-id> --yes
+./stack update --version <authentik-next-tag>
+./stack migrate run <authentik-next-verify-id> --yes
+
+# After 2026.8 is verified:
 ./stack migrate run authentik-2026.8-analyze --yes
 ```
+
+Do not run `./stack update` for 2025.12 before its storage step: that starts the
+target image while `media/` still has to move. The storage step's runner restart
+deploys 2025.12 only after the move succeeds.
 
 The 2025.12 release PR must make three changes together:
 
@@ -230,9 +247,9 @@ The 2025.12 release PR must make three changes together:
    write to it. `./stack check` now fails on a missing bind source under
    `DATA_ROOT`, so shipping one change without the other blocks the deploy
    instead of failing later at upload time.
-3. Keep the mount and `init` changes in the same release tag: `./stack update`
-   checks out and deploys in one step, and refuses a dirty tree, so there is no
-   way to patch the host between releases.
+3. Keep the mount and `init` changes in the same release tag: the storage step
+   starts the target from the checked-out compose files, and `./stack update`
+   refuses a dirty tree, so there is no way to patch the host between releases.
 
 The storage migration refuses to run until the mount change is in the
 checked-out compose file.
@@ -245,7 +262,7 @@ offline migration mode, which the tooling uses.
 
 Current preflight result on the reference server:
 
-- No usernames differ only by case.
+- No usernames normalize to the same value.
 - Three repository plugins are installed: `Discogs`, `Open Subtitles`, and
   `SSO Authentication`. They must be moved aside before the migration and
   reinstalled in a 12-compatible version afterwards.
@@ -265,10 +282,17 @@ until the ladder is finished; see [Structured migration process](#structured-mig
 Keep `configurations/` in place (the preflight ignores it); only the plugin
 directories have to move.
 
+The preflight reads `jellyfin.db` read-only and compares usernames after
+Unicode-aware uppercasing, matching the normalization Jellyfin 12 applies before
+creating its unique username index. It fails if the database cannot be read.
+
 The migration step archives the whole config directory, then runs
-`jellyfin --mode MigrateSystem` without serving requests. The runner then starts
-Jellyfin 12.4. After verification, run a full library scan; Jellyfin 12 requires
-it to rebuild alternative versions.
+`jellyfin --mode MigrateSystem` without serving requests. Jellyfin 12.4 can log
+a fatal migration error and still exit zero, so the step captures that output
+and fails on known fatal messages instead of relying on the exit status alone.
+The runner then starts Jellyfin 12.4 only when the migration passes. After
+verification, run a full library scan; Jellyfin 12 requires it to rebuild
+alternative versions.
 
 ## MongoDB / Checkmate
 
