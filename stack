@@ -256,7 +256,7 @@ cmd_init() {
         mkdir -p "$DATA_ROOT/tandoor/postgresql" "$DATA_ROOT/tandoor/staticfiles" "$DATA_ROOT/tandoor/mediafiles"
         ;;
       authentik)
-        mkdir -p "$DATA_ROOT/authentik/database" "$DATA_ROOT/authentik/media" "$DATA_ROOT/authentik/certs" "$DATA_ROOT/authentik/custom-templates"
+        mkdir -p "$DATA_ROOT/authentik/database" "$DATA_ROOT/authentik/data" "$DATA_ROOT/authentik/certs" "$DATA_ROOT/authentik/custom-templates"
         ;;
       papra)
         mkdir -p "$DATA_ROOT/papra/app-data"
