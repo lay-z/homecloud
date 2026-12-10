@@ -8,6 +8,8 @@ MIGRATIONS_DIR="${MIGRATIONS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pw
 src="$DATA_ROOT/authentik/media"
 dst="$DATA_ROOT/authentik/data/media"
 
+# The target tag is checked out but deliberately not deployed. The runner
+# starts Authentik 2025.12 only after this script has moved the media.
 compose_service_config_has server 'authentik/data:/data'
 compose_service_config_has worker 'authentik/data:/data'
 

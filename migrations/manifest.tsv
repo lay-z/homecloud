@@ -11,7 +11,7 @@
 # backup:     yes|no. Informational; scripts decide which paths to archive.
 # release:    target application or database version this step belongs to.
 authentik-2025.12-preflight	authentik	2025.12.6	preflight	no	no	1024	authentik/preflight.sh	Check group-name uniqueness and the running version
-authentik-2025.12-storage	authentik	2025.12.6	window	yes	yes	512	authentik/storage-layout.sh	Move media/ to data/media for the new /data mount
+authentik-2025.12-storage	authentik	2025.12.6	window	yes	yes	512	authentik/storage-layout.sh	Move media/ to data/media before starting the target image
 authentik-2025.12-verify	authentik	2025.12.6	post	no	no	0	authentik/verify.sh	Check health, version, and migration logs
 authentik-2026.2-preflight	authentik	2026.2.7	preflight	no	no	1024	authentik/preflight.sh	Check the 2025.12 step is running
 authentik-2026.2-verify	authentik	2026.2.7	post	no	no	0	authentik/verify.sh	Check health, version, and migration logs
