@@ -384,10 +384,19 @@ cmd_run() {
   set -e
 
   if [[ "$NEEDS_STOP" == "yes" ]]; then
-    info "starting $SERVICE"
-    if ! compose "$SERVICE" up -d --remove-orphans; then
-      warn "failed to restart $SERVICE after migration $id"
-      (( rc == 0 )) && rc=1
+    if (( rc == 0 )); then
+      info "starting $SERVICE on the target release"
+      if ! compose "$SERVICE" up -d --remove-orphans; then
+        warn "failed to start $SERVICE after migration $id"
+        rc=1
+      fi
+    else
+      # Do not deploy the target image after a failed data step: it may apply
+      # an irreversible application migration on top of an unfinished change.
+      info "migration failed; restarting $SERVICE on its previous containers"
+      if ! compose "$SERVICE" start; then
+        warn "failed to restart $SERVICE on its previous containers after migration $id"
+      fi
     fi
   fi
 

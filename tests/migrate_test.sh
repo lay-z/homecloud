@@ -57,7 +57,7 @@ cat > "$manifest/manifest.tsv" <<'TSV'
 fake-confirm	jellyfin	1.0.0	post	no	no	0	fake/confirm.sh	Requires confirmation
 fake-pre	jellyfin	1.0.0	preflight	no	no	0	fake/preflight.sh	Read only check
 fake-window	jellyfin	1.0.0	window	yes	no	0	fake/window.sh	Needs the service stopped
-fake-fail	jellyfin	1.0.0	post	no	no	0	fake/fail.sh	Always fails
+fake-fail	jellyfin	1.0.0	window	yes	no	0	fake/fail.sh	Fails after stopping the service
 fake-disabled	immich	1.0.0	preflight	no	no	0	fake/preflight.sh	Service is not enabled
 TSV
 
@@ -85,7 +85,13 @@ if BACKUP_ROOT="$TMP/same-filesystem-backups" \
   "$repo/stack" migrate run fake-confirm --yes >"$TMP/backup-device.err" 2>&1; then
   fail "migrate accepted an explicit BACKUP_ROOT on the DATA_ROOT filesystem"
 fi
-assert_contains "$TMP/backup-device.err" "different filesystem"
+# A CI runner keeps TMP on the root filesystem, so the stricter root check can
+# reject the directory before the DATA_ROOT comparison runs. Either message
+# proves the explicit backup directory was refused as unsafe.
+if ! grep -Eq 'must be on a different filesystem from DATA_ROOT|resolves to the root filesystem' \
+  "$TMP/backup-device.err"; then
+  fail "migrate rejected BACKUP_ROOT on the DATA_ROOT filesystem for an unexpected reason"
+fi
 
 if "$repo/stack" migrate run fake-confirm </dev/null >/dev/null 2>&1; then
   fail "migrate ran without confirmation on a non-interactive stdin"
@@ -123,10 +129,15 @@ assert_contains "$bakdir/SHA256SUMS" "fixture.tar.gz"
 [[ "$(tar -xzOf "$bakdir/fixture.tar.gz" file.txt)" == "fixture" ]] ||
   fail "backup_path produced the wrong archive contents"
 
+: > "$DOCKER_LOG"
 if "$repo/stack" migrate run fake-fail --yes >/dev/null 2>&1; then
   fail "migrate recorded a failed migration"
 fi
 [[ ! -e "$TMP/data/.migrations/fake-fail" ]] || fail "failed migration left a journal entry"
+assert_contains "$DOCKER_LOG" " start"
+if grep -Fq ' up -d' "$DOCKER_LOG"; then
+  fail "migrate started the newly pinned image after a failed migration"
+fi
 
 if "$repo/stack" migrate run fake-disabled --yes >/dev/null 2>&1; then
   fail "migrate ran a migration for a disabled service"

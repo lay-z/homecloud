@@ -70,4 +70,8 @@ Rules:
 5. Add a test fixture if the step introduces new runner behaviour.
 
 `./stack migrate run <id>` records success in `${DATA_ROOT}/.migrations/<id>`.
-Re-running a recorded step is a no-op unless `--force` is given.
+For a step with `needs_stop=yes`, a successful script is followed by
+`docker compose up` from the checked-out compose files, so the target pin
+starts only after the data work passes. A failed script starts the previous
+containers instead and is not recorded. Re-running a recorded step is a no-op
+unless `--force` is given.
