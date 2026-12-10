@@ -16,13 +16,13 @@ assert_render_contains "$rendered" 'http://127.0.0.1:9000' 'upstream missing'
 assert_render_contains "$rendered" 'host_ip: 127.0.0.1' 'port is not loopback-bound'
 assert_render_contains "$rendered" 'user: root' 'worker user missing'
 assert_render_contains "$rendered" "$TMP/data/authentik/database" 'database bind missing'
-assert_render_contains "$rendered" "$TMP/data/authentik/media" 'media bind missing'
+assert_render_contains "$rendered" "$TMP/data/authentik/data" 'data bind missing'
 assert_render_contains "$rendered" "$TMP/data/authentik/certs" 'certs bind missing'
 assert_render_contains "$rendered" "$TMP/data/authentik/custom-templates" 'templates bind missing'
 assert_no_volumes "$rendered_json"
 assert_mount "$rendered_json" "$TMP/data/authentik/database" /var/lib/postgresql/data 'postgresql bind missing or wrong target' postgresql
-assert_mount "$rendered_json" "$TMP/data/authentik/media" /media 'server media bind missing or wrong target' server
-assert_mount "$rendered_json" "$TMP/data/authentik/media" /media 'worker media bind missing or wrong target' worker
+assert_mount "$rendered_json" "$TMP/data/authentik/data" /data 'server data bind missing or wrong target' server
+assert_mount "$rendered_json" "$TMP/data/authentik/data" /data 'worker data bind missing or wrong target' worker
 assert_mount "$rendered_json" "$TMP/data/authentik/certs" /certs 'worker certs bind missing or wrong target' worker
 assert_mount "$rendered_json" "$TMP/data/authentik/custom-templates" /templates 'server templates bind missing or wrong target' server
 assert_mount "$rendered_json" "$TMP/data/authentik/custom-templates" /templates 'worker templates bind missing or wrong target' worker

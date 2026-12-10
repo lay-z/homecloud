@@ -26,7 +26,7 @@ for dir in \
   jellyfin/config jellyfin/cache \
   immich/postgres immich/model-cache immich/redis \
   tandoor/postgresql tandoor/staticfiles tandoor/mediafiles \
-  authentik/database authentik/media authentik/certs authentik/custom-templates \
+  authentik/database authentik/data authentik/certs authentik/custom-templates \
   papra/app-data \
   checkmate/mongo-data checkmate/mongo-configdb; do
   assert_dir "$TMP/data/$dir"
