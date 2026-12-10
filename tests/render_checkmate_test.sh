@@ -31,7 +31,7 @@ assert_no_service_mount "$rendered_json" capture /var/run/docker.sock /var/run/d
 assert_mount_read_only "$rendered_json" capture /etc/os-release /etc/os-release 'capture os-release bind is not read-only'
 assert_render_contains "$rendered" 'stop_grace_period: 1m0s' 'stop grace period missing'
 assert_render_contains "$rendered" 'sha256:f66a53fce561a526f939d994337843ac03211364daa3fd1de3a492c895c503d5' 'checkmate image digest missing'
-assert_render_contains "$rendered" 'sha256:19ff07e5287e53fda5f44b72880109fda006d97f3120f512b10af9ccbf6c2b77' 'mongo image digest missing'
+assert_render_contains "$rendered" 'sha256:0a914fea59146911ea5109112e93a7a2013d8f5c606aae12d86ad3c17b9df4ff' 'mongo image digest missing'
 assert_render_contains "$rendered" 'sha256:e7fefcdf2d26388807bbe158fa1a1011b4ecdc16efddb5964b63feb3c68020f7' 'capture image digest missing'
 assert_render_contains "$rendered" 'http://localhost:52346/livez' 'checkmate healthcheck missing'
 assert_render_contains "$rendered" "db.adminCommand('ping')" 'mongodb healthcheck missing'
