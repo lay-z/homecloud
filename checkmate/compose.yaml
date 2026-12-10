@@ -38,7 +38,7 @@ services:
 
   mongodb:
     container_name: checkmate-mongodb-1
-    image: mongo:8.0@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    image: mongo:8.3@sha256:19ff07e5287e53fda5f44b72880109fda006d97f3120f512b10af9ccbf6c2b77
     restart: unless-stopped
     command: ["mongod", "--quiet", "--bind_ip_all"]
     volumes:
