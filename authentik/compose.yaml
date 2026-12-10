@@ -24,7 +24,7 @@ services:
 
   server:
     container_name: authentik-server-1
-    image: ghcr.io/goauthentik/server:2026.5.8@sha256:0ab5658f7f4963f2964cffe0963fa1ef2fa84c21a259489d6fdded789d82492e
+    image: ghcr.io/goauthentik/server:2026.8.6@sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c
     command: server
     restart: unless-stopped
     env_file:
@@ -58,7 +58,7 @@ services:
 
   worker:
     container_name: authentik-worker-1
-    image: ghcr.io/goauthentik/server:2026.5.8@sha256:0ab5658f7f4963f2964cffe0963fa1ef2fa84c21a259489d6fdded789d82492e
+    image: ghcr.io/goauthentik/server:2026.8.6@sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c
     command: worker
     restart: unless-stopped
     user: root
