@@ -80,7 +80,13 @@ if cidrs_include_ips "127.not-a-cidr" 127.0.0.1 2>/dev/null; then
   fail "CIDR validation accepted malformed input"
 fi
 
-mkdir -p "$fixture/bin"
+mkdir -p "$fixture/bin" "$fixture/jellyfin"
+cat > "$fixture/jellyfin/compose.yaml" <<'YAML'
+name: jellyfin
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+YAML
 cat > "$fixture/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 case "$*" in
@@ -88,10 +94,17 @@ case "$*" in
     printf '%s\n' 'ghcr.io/goauthentik/server:2025.12.6@sha256:test'
     ;;
   "inspect jellyfin --format {{.Config.Image}}")
-    printf '%s\n' 'jellyfin/jellyfin:12.4@sha256:test'
+    printf '%s\n' "${JELLYFIN_RUNNING_IMAGE:-jellyfin/jellyfin:12.4@sha256:test}"
     ;;
   "inspect checkmate-mongodb-1 --format {{.State.Status}}")
     printf 'running\n'
+    ;;
+  *"config --images"*)
+    printf '%s\n' 'jellyfin/jellyfin:12.4@sha256:test'
+    ;;
+  *" run --rm --no-deps jellyfin --mode MigrateSystem"*)
+    printf '%s\n' "${JELLYFIN_MIGRATE_OUTPUT:-}"
+    exit "${JELLYFIN_MIGRATE_RC:-0}"
     ;;
   *"--eval db.version()"*)
     printf '8.3.0\n'
@@ -123,5 +136,82 @@ if STACK_ROOT="$fixture" SERVICE=checkmate DATA_ROOT="$data_root" RELEASE=8.3 \
   fail "MongoDB preflight accepted target binaries that were already deployed"
 fi
 assert_contains "$TMP/mongo-too-late.err" "before deploying 8.3"
+
+run_jellyfin_preflight() {
+  local data_root="$1" output="$2"
+  STACK_ROOT="$fixture" SERVICE=jellyfin DATA_ROOT="$data_root" RELEASE=12.4 \
+    DOCKER_BIN="$fixture/bin/docker" \
+    JELLYFIN_RUNNING_IMAGE='jellyfin/jellyfin:10.11.11@sha256:test' \
+    "$ROOT/migrations/jellyfin/12-preflight.sh" >"$output" 2>&1
+}
+
+make_users_db() {
+  local db="$1"
+  shift
+  mkdir -p "$(dirname "$db")"
+  python3 - "$db" "$@" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("create table Users (Username text not null)")
+connection.executemany("insert into Users (Username) values (?)", ((name,) for name in sys.argv[2:]))
+connection.commit()
+connection.close()
+PY
+}
+
+clean_data="$TMP/jellyfin-preflight-clean"
+make_users_db "$clean_data/jellyfin/config/data/jellyfin.db" Alice Bob
+if ! run_jellyfin_preflight "$clean_data" "$TMP/jellyfin-clean.out"; then
+  fail "Jellyfin preflight rejected distinct usernames"
+fi
+
+unicode_data="$TMP/jellyfin-preflight-unicode"
+make_users_db "$unicode_data/jellyfin/config/data/jellyfin.db" 'josé' 'JOSÉ'
+if run_jellyfin_preflight "$unicode_data" "$TMP/jellyfin-unicode.err"; then
+  fail "Jellyfin preflight accepted usernames that normalize to the same value"
+fi
+assert_contains "$TMP/jellyfin-unicode.err" "normalize to the same username"
+
+broken_data="$TMP/jellyfin-preflight-broken"
+mkdir -p "$broken_data/jellyfin/config/data"
+python3 - "$broken_data/jellyfin/config/data/jellyfin.db" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("create table NotUsers (Name text)")
+connection.commit()
+connection.close()
+PY
+if run_jellyfin_preflight "$broken_data" "$TMP/jellyfin-broken.err"; then
+  fail "Jellyfin preflight passed when the Users table could not be read"
+fi
+assert_contains "$TMP/jellyfin-broken.err" "could not inspect"
+
+migration_data="$TMP/jellyfin-migration"
+mkdir -p "$migration_data/jellyfin/config"
+if STACK_ROOT="$fixture" SERVICE=jellyfin DATA_ROOT="$migration_data" \
+  BACKUP_DIR="$TMP/jellyfin-backups/fatal" DOCKER_BIN="$fixture/bin/docker" \
+  JELLYFIN_MIGRATE_OUTPUT='[FTL] Error while starting server' JELLYFIN_MIGRATE_RC=0 \
+  "$ROOT/migrations/jellyfin/12-migrate.sh" >"$TMP/jellyfin-migrate-fatal.err" 2>&1; then
+  fail "Jellyfin migration accepted a fatal migration error with exit status 0"
+fi
+assert_contains "$TMP/jellyfin-migrate-fatal.err" "reported a fatal migration error"
+
+if STACK_ROOT="$fixture" SERVICE=jellyfin DATA_ROOT="$migration_data" \
+  BACKUP_DIR="$TMP/jellyfin-backups/exit" DOCKER_BIN="$fixture/bin/docker" \
+  JELLYFIN_MIGRATE_OUTPUT='migration interrupted' JELLYFIN_MIGRATE_RC=7 \
+  "$ROOT/migrations/jellyfin/12-migrate.sh" >"$TMP/jellyfin-migrate-exit.err" 2>&1; then
+  fail "Jellyfin migration ignored a non-zero migration exit status"
+fi
+assert_contains "$TMP/jellyfin-migrate-exit.err" "exited 7"
+
+STACK_ROOT="$fixture" SERVICE=jellyfin DATA_ROOT="$migration_data" \
+  BACKUP_DIR="$TMP/jellyfin-backups/clean" DOCKER_BIN="$fixture/bin/docker" \
+  JELLYFIN_MIGRATE_OUTPUT='migration complete' JELLYFIN_MIGRATE_RC=0 \
+  "$ROOT/migrations/jellyfin/12-migrate.sh" >"$TMP/jellyfin-migrate-clean.out" 2>&1
+assert_contains "$TMP/jellyfin-migrate-clean.out" "offline migration finished"
 
 printf 'migration safety tests passed\n'

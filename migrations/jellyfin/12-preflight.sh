@@ -53,17 +53,45 @@ fi
 
 db="$DATA_ROOT/jellyfin/config/data/jellyfin.db"
 if [[ -f "$db" ]]; then
-  if command -v sqlite3 >/dev/null 2>&1; then
-    collisions="$(sqlite3 "file:$db?mode=ro" \
-      "select Username from Users group by lower(Username) having count(*) > 1;" 2>/dev/null || true)"
-    if [[ -n "$collisions" ]]; then
-      printf 'usernames differing only by case:\n%s\n' "$collisions" >&2
-      die "Jellyfin 12 adds a unique index on normalized usernames; rename these users first"
-    fi
-    info "no case-colliding usernames"
-  else
-    warn "sqlite3 is not installed; skipping the username collision check"
+  require_tool python3
+  # Jellyfin 12 stores Username.ToUpperInvariant() in NormalizedUsername and
+  # adds a unique index. SQLite's lower() is ASCII-only, so it misses non-ASCII
+  # collisions. Python's Unicode-aware upper() is the closest host-side
+  # equivalent to the .NET invariant conversion.
+  if ! collisions="$(python3 - "$db" <<'PY'
+import pathlib
+import sqlite3
+import sys
+
+path = pathlib.Path(sys.argv[1])
+try:
+    uri = path.resolve().as_uri() + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True)
+    rows = connection.execute("select Username from Users").fetchall()
+    connection.close()
+except sqlite3.Error as error:
+    print(f"could not read {path}: {error}", file=sys.stderr)
+    sys.exit(2)
+
+groups = {}
+for (username,) in rows:
+    if not isinstance(username, str):
+        print(f"could not read {path}: Users.Username is not text", file=sys.stderr)
+        sys.exit(2)
+    groups.setdefault(username.upper(), []).append(username)
+
+for normalized, usernames in groups.items():
+    if len(usernames) > 1:
+        print(f"{normalized}: {', '.join(usernames)}")
+PY
+  )"; then
+    die "could not inspect $db; verify it is readable before the Jellyfin 12 migration"
   fi
+  if [[ -n "$collisions" ]]; then
+    printf 'usernames that normalize to the same username:\n%s\n' "$collisions" >&2
+    die "rename these users before the Jellyfin 12 migration"
+  fi
+  info "no normalized-username collisions"
 else
   warn "$db not found; treating this as a fresh install"
 fi
